@@ -71,9 +71,24 @@ test('activité GPS : un refus de localisation est expliqué', async ({ browser 
   const context = await browser.newContext({ permissions: [] });
   const page = await context.newPage();
   await page.goto('/#/activite');
-  await page.getByRole('button', { name: 'Démarrer' }).click();
+  // La recherche du signal démarre dès l'ouverture : le refus est expliqué tout de suite, et on ne peut pas démarrer.
   await expect(page.getByRole('alert')).toContainText('Autorisation de localisation refusée');
+  await expect(page.getByRole('button', { name: 'En attente d’un bon signal GPS' })).toBeDisabled();
   await context.close();
+});
+
+test('activité GPS : départ bloqué tant que le signal est faible, avec un avertissement', async ({ page, context }) => {
+  await context.setGeolocation({ ...north(0), accuracy: 80 });
+  await page.goto('/#/activite');
+  await expect(page.locator('.gps-signal')).toContainText('Signal GPS faible');
+  await expect(page.locator('.gps-signal')).toContainText('± 80 m');
+  await expect(page.getByText(/Attends que le signal GPS soit bon/)).toBeVisible();
+  const waiting = page.getByRole('button', { name: 'En attente d’un bon signal GPS' });
+  await expect(waiting).toBeDisabled();
+
+  await context.setGeolocation({ ...north(0), accuracy: 6 });
+  await expect(page.locator('.gps-signal')).toContainText('Signal GPS bon');
+  await expect(page.getByRole('button', { name: 'Démarrer' })).toBeEnabled();
 });
 
 test('activité GPS : les calories s’affichent en direct une fois le profil renseigné', async ({ page }) => {
@@ -89,6 +104,8 @@ test('activité GPS : les calories s’affichent en direct une fois le profil re
   await page.getByRole('textbox', { name: 'Taille' }).press('Tab');
   await page.getByRole('textbox', { name: 'Poids' }).fill('80');
   await page.getByRole('textbox', { name: 'Poids' }).press('Tab');
+  // Laisser l'enregistrement du profil se terminer avant de changer d'écran.
+  await page.waitForTimeout(300);
 
   await page.goto('/#/activite');
   await expect(page.locator('.track-metrics > div', { hasText: 'Calories' }).locator('dd')).toContainText(/\d+\s*kcal/);

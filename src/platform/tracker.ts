@@ -4,6 +4,21 @@ import type { IsoDate } from '../domain/types';
 /** Point brut : latitude, longitude, instant (ms), segment, précision (m), altitude (m, null ou absente si inconnue). */
 export type RawPoint = [number, number, number, number, number, (number | null)?];
 
+/** Position pendant la recherche du signal : précision (m), source, âge (ms). */
+export interface WarmupFix {
+  lat: number;
+  lon: number;
+  accuracy: number;
+  provider: 'gps' | 'network';
+  ageMs: number;
+}
+
+export interface WarmupState {
+  fix?: WarmupFix;
+  satellitesUsed?: number;
+  satellitesVisible?: number;
+}
+
 export interface StepStatus {
   /** Le téléphone a un compteur de pas matériel. */
   available: boolean;
@@ -14,7 +29,7 @@ export interface StepStatus {
 /**
  * Podomètre et enregistrement GPS. Android : plugin natif (TrackerPlugin.java, services au premier plan).
  * Navigateur : pas de podomètre ; GPS seulement page ouverte (trackerWeb.ts).
- * Erreurs possibles (`code`) : NO_SENSOR, DENIED, GPS_OFF, UNAVAILABLE.
+ * Erreurs possibles (`code`) : NO_SENSOR, DENIED, APPROXIMATE, GPS_OFF, UNAVAILABLE.
  */
 export interface TrackerPlugin {
   stepStatus(): Promise<StepStatus>;
@@ -22,6 +37,11 @@ export interface TrackerPlugin {
   stopSteps(): Promise<void>;
   ensureSteps(): Promise<void>;
   getSteps(): Promise<{ days: Record<IsoDate, number> }>;
+
+  /** Recherche du signal GPS avant l'enregistrement (écran ouvert). */
+  startWarmup(): Promise<void>;
+  getWarmup(): Promise<WarmupState>;
+  stopWarmup(): Promise<void>;
 
   startTrack(options: { title: string }): Promise<void>;
   pauseTrack(): Promise<void>;

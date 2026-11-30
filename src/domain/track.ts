@@ -143,3 +143,20 @@ export const elapsedMs = (c: TrackClock, now: number): number =>
 export const pauseClock = (c: TrackClock, now: number): TrackClock =>
   c.runningSince === null ? c : { accumulatedMs: elapsedMs(c, now), runningSince: null };
 export const resumeClock = (c: TrackClock, now: number): TrackClock => (c.runningSince === null ? { ...c, runningSince: now } : c);
+
+/** Précision (m) en dessous de laquelle le signal GPS est jugé bon pour démarrer. */
+export const GOOD_ACCURACY_M = 20;
+/** Âge maximal (ms) d'une position pour qu'elle compte comme actuelle. */
+export const FRESH_FIX_MS = 10_000;
+
+export type GpsSignal = 'searching' | 'weak' | 'good';
+
+/**
+ * Qualité du signal avant de démarrer : bon seulement avec une position GPS récente et précise ;
+ * une position réseau (antennes, Wi-Fi) ou ancienne n'est qu'une première approximation.
+ */
+export function gpsSignal(fix: { accuracy: number; provider: 'gps' | 'network'; ageMs: number } | undefined): GpsSignal {
+  if (!fix || fix.ageMs > FRESH_FIX_MS) return 'searching';
+  if (fix.provider === 'gps' && fix.accuracy <= GOOD_ACCURACY_M) return 'good';
+  return 'weak';
+}

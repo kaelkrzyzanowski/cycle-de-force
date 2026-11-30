@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptPoint, elapsedMs, elevationGainM, haversineM, instantSpeedKmh, newClock, pauseClock, resumeClock, simplifyTrack, trackDistanceKm } from './track';
+import { acceptPoint, elapsedMs, elevationGainM, gpsSignal, haversineM, instantSpeedKmh, newClock, pauseClock, resumeClock, simplifyTrack, trackDistanceKm } from './track';
 import type { TrackPoint } from './types';
 
 /** Point à `northM` mètres au nord de l'origine (1° de latitude ≈ 111,195 km). */
@@ -80,5 +80,16 @@ describe('chronomètre d’activité', () => {
     expect(elapsedMs(c, 600_000)).toBe(60_000);
     c = resumeClock(c, 600_000);
     expect(elapsedMs(c, 630_000)).toBe(90_000);
+  });
+});
+
+describe('qualité du signal avant de démarrer', () => {
+  it('bon seulement avec une position GPS récente à 20 m près', () => {
+    expect(gpsSignal(undefined)).toBe('searching');
+    expect(gpsSignal({ accuracy: 8, provider: 'gps', ageMs: 1000 })).toBe('good');
+    expect(gpsSignal({ accuracy: 20, provider: 'gps', ageMs: 1000 })).toBe('good');
+    expect(gpsSignal({ accuracy: 35, provider: 'gps', ageMs: 1000 })).toBe('weak');
+    expect(gpsSignal({ accuracy: 8, provider: 'network', ageMs: 1000 })).toBe('weak');
+    expect(gpsSignal({ accuracy: 8, provider: 'gps', ageMs: 30_000 })).toBe('searching');
   });
 });

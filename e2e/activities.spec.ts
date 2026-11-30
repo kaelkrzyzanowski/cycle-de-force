@@ -67,5 +67,5 @@ test('calories : calculées d’après le profil (âge, taille, poids, sexe)', a
   await expect(page.locator('.stat-tile', { hasText: 'Calories' })).toContainText(/847\skcal/);
 
   await page.goto('/#/activite');
-  await expect(page.getByRole('button', { name: 'Démarrer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Course à pied' })).toBeVisible();
 });

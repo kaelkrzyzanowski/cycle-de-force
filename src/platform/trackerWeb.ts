@@ -1,5 +1,5 @@
 import { WebPlugin } from '@capacitor/core';
-import type { RawPoint, StepStatus, TrackerPlugin } from './tracker';
+import type { RawPoint, StepStatus, TrackerPlugin, WarmupState } from './tracker';
 
 const KEY = 'cdf-track-web';
 
@@ -13,6 +13,8 @@ interface WebTrack {
 /** Version navigateur : GPS par l'API de géolocalisation, page ouverte seulement ; pas de podomètre. */
 export class TrackerWeb extends WebPlugin implements TrackerPlugin {
   private watch: number | null = null;
+  private warmWatch: number | null = null;
+  private warm: { pos: GeolocationPosition; at: number } | null = null;
   private state: WebTrack = this.load();
 
   private load(): WebTrack {
@@ -67,16 +69,54 @@ export class TrackerWeb extends WebPlugin implements TrackerPlugin {
     return Promise.resolve({ days: {} });
   }
 
+  async startWarmup(): Promise<void> {
+    if (!('geolocation' in navigator)) throw Object.assign(new Error('Géolocalisation indisponible'), { code: 'UNAVAILABLE' });
+    if (this.warmWatch !== null) return;
+    await new Promise<void>((resolve, reject) => {
+      this.warmWatch = navigator.geolocation.watchPosition(
+        (pos) => {
+          this.warm = { pos, at: Date.now() };
+          resolve();
+        },
+        (err) => {
+          if (err.code === err.PERMISSION_DENIED) {
+            this.stopWarmupSync();
+            reject(Object.assign(new Error(err.message), { code: 'DENIED' }));
+          } else resolve();
+        },
+        { enableHighAccuracy: true, maximumAge: 0 },
+      );
+    });
+  }
+  getWarmup(): Promise<WarmupState> {
+    if (!this.warm) return Promise.resolve({});
+    const { coords } = this.warm.pos;
+    return Promise.resolve({
+      // Le navigateur ne renvoie une position que si elle change : la dernière reçue reste l'actuelle.
+      fix: { lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy, provider: 'gps', ageMs: 0 },
+    });
+  }
+  private stopWarmupSync(): void {
+    if (this.warmWatch !== null) navigator.geolocation.clearWatch(this.warmWatch);
+    this.warmWatch = null;
+  }
+  stopWarmup(): Promise<void> {
+    this.stopWarmupSync();
+    return Promise.resolve();
+  }
+
   async startTrack(): Promise<void> {
     if (!('geolocation' in navigator)) throw Object.assign(new Error('Géolocalisation indisponible'), { code: 'UNAVAILABLE' });
-    // Demande l'autorisation tout de suite, pour signaler un refus à l'écran.
-    await new Promise<void>((resolve, reject) =>
-      navigator.geolocation.getCurrentPosition(
-        () => resolve(),
-        (err) => reject(Object.assign(new Error(err.message), { code: err.code === err.PERMISSION_DENIED ? 'DENIED' : 'GPS_OFF' })),
-        { enableHighAccuracy: true, timeout: 15_000 },
-      ),
-    );
+    // Demande l'autorisation tout de suite, pour signaler un refus à l'écran (inutile si la recherche du signal a déjà une position).
+    if (!this.warm) {
+      await new Promise<void>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(
+          () => resolve(),
+          (err) => reject(Object.assign(new Error(err.message), { code: err.code === err.PERMISSION_DENIED ? 'DENIED' : 'GPS_OFF' })),
+          { enableHighAccuracy: true, timeout: 15_000 },
+        ),
+      );
+    }
     this.unlisten();
     this.state = { points: [], recording: true, paused: false, seg: 0 };
     this.save();

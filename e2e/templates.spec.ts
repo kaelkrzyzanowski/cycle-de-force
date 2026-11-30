@@ -209,6 +209,7 @@ test('rappel de séance : heure choisie dans le modèle, enregistrée et export�
   await page.getByRole('link', { name: /^Squat/ }).click();
   await page.getByRole('checkbox', { name: 'Rappel le jour de la séance' }).uncheck();
   await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByRole('status')).toHaveText('Modèle enregistré');
   await page.goto('/#/modeles');
   await expect(page.getByRole('link', { name: /^Squat/ })).not.toContainText('rappel');
 });

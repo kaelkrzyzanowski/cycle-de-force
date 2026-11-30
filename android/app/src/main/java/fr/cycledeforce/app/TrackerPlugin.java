@@ -2,6 +2,8 @@ package fr.cycledeforce.app;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.location.Location;
 import android.location.LocationManager;
 import android.os.Build;
 import com.getcapacitor.JSArray;
@@ -15,6 +17,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.util.Iterator;
 import org.json.JSONArray;
+import androidx.core.content.ContextCompat;
 import org.json.JSONObject;
 
 /** Podomètre et enregistrement GPS, exposés à l'app web (src/platform/tracker.ts). */
@@ -105,6 +108,82 @@ public class TrackerPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("days", out);
         call.resolve(result);
+    }
+
+    // ——— Recherche du signal GPS avant l'enregistrement ———
+
+    private GpsWarmup warmup;
+
+    private boolean hasPrecise() {
+        return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean hasAnyLocation() {
+        return hasPrecise()
+            || ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @PluginMethod
+    public void startWarmup(PluginCall call) {
+        if (!hasPrecise()) {
+            requestPermissionForAlias("location", call, "afterWarmupPermission");
+            return;
+        }
+        beginWarmup(call);
+    }
+
+    @PermissionCallback
+    private void afterWarmupPermission(PluginCall call) {
+        if (!hasAnyLocation()) call.reject("Autorisation de localisation refusée", "DENIED");
+        else beginWarmup(call);
+    }
+
+    private void beginWarmup(PluginCall call) {
+        // Localisation « approximative » seulement : la puce GPS n'est pas accessible, l'enregistrement serait vide.
+        if (!hasPrecise()) {
+            call.reject("Localisation précise désactivée pour l'app", "APPROXIMATE");
+            return;
+        }
+        if (warmup == null) warmup = new GpsWarmup(getContext());
+        if (!warmup.isGpsEnabled()) {
+            call.reject("La localisation du téléphone est désactivée", "GPS_OFF");
+            return;
+        }
+        warmup.start();
+        call.resolve();
+    }
+
+    /** Dernière position connue pendant la recherche : précision, source, âge, satellites. */
+    @PluginMethod
+    public void getWarmup(PluginCall call) {
+        JSObject result = new JSObject();
+        Location best = warmup == null ? null : warmup.best();
+        if (best != null) {
+            JSObject fix = new JSObject();
+            fix.put("lat", best.getLatitude());
+            fix.put("lon", best.getLongitude());
+            fix.put("accuracy", best.hasAccuracy() ? best.getAccuracy() : 999);
+            fix.put("provider", LocationManager.GPS_PROVIDER.equals(best.getProvider()) ? "gps" : "network");
+            fix.put("ageMs", warmup.ageMs(best));
+            result.put("fix", fix);
+        }
+        if (warmup != null && warmup.satellitesVisible() >= 0) {
+            result.put("satellitesUsed", warmup.satellitesUsed());
+            result.put("satellitesVisible", warmup.satellitesVisible());
+        }
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void stopWarmup(PluginCall call) {
+        if (warmup != null) warmup.stop();
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (warmup != null) warmup.stop();
+        super.handleOnDestroy();
     }
 
     // ——— Enregistrement GPS ———

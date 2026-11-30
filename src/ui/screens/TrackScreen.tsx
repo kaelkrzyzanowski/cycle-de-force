@@ -3,11 +3,13 @@ import { ACTIVITY_COLORS, averageSpeedKmh, paceMinPerKm } from '../../domain/act
 import { activityKcal, isCompleteProfile } from '../../domain/calories';
 import { instantSpeedKmh } from '../../domain/track';
 import { newId } from '../../domain/ids';
+import type { GpsSignal } from '../../domain/track';
 import type { ActivityType } from '../../domain/types';
 import { isNative } from '../../platform';
 import { errorCode } from '../../platform/tracker';
 import { commit } from '../actions';
 import { TextField } from '../components/fields';
+import { GpsSignalCard } from '../components/GpsSignalCard';
 import { GpxButton } from '../components/GpxButton';
 import { TrackMap } from '../components/TrackMap';
 import { useApp } from '../context';
@@ -96,6 +98,7 @@ export function TrackScreen() {
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'finish' | 'discard' | null>(null);
   const [note, setNote] = useState('');
+  const [signal, setSignal] = useState<GpsSignal>('searching');
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -113,7 +116,7 @@ export function TrackScreen() {
         await recording.start(type, S.activityTypes[type]);
       } catch (err) {
         const code = errorCode(err);
-        setError(code === 'DENIED' || code === 'GPS_OFF' || code === 'UNAVAILABLE' ? S.track.errors[code] : S.track.errors.other);
+        setError(code === 'DENIED' || code === 'APPROXIMATE' || code === 'GPS_OFF' || code === 'UNAVAILABLE' ? S.track.errors[code] : S.track.errors.other);
       }
     });
 
@@ -127,6 +130,8 @@ export function TrackScreen() {
             </button>
           ))}
         </div>
+        <GpsSignalCard onSignal={setSignal} />
+        <p class="warning">{S.track.signal.warning}</p>
         <p class="muted">{S.track.intro}</p>
         {!isNative && <p class="muted">{S.track.webNote}</p>}
         {error && (
@@ -134,8 +139,8 @@ export function TrackScreen() {
             {error}
           </p>
         )}
-        <button type="button" class="btn primary big" disabled={busy} onClick={() => void start()}>
-          {S.track.start}
+        <button type="button" class="btn primary big" disabled={busy || signal !== 'good'} onClick={() => void start()}>
+          {signal === 'good' ? S.track.start : S.track.signal.waiting}
         </button>
       </div>
     );
